@@ -3,4 +3,5 @@
     <string name="app_name">محافظ کلیپبورد</string>
     <string name="service_name">محافظ کلیپبورد</string>
     <string name="service_description">بررسی متنهای ۳۲ کاراکتری و جایگزینی محتوای کلیپبورد</string>
+    <string name="ime_name">کیبورد محافظ کلیپبورد</string>
 </resources>
