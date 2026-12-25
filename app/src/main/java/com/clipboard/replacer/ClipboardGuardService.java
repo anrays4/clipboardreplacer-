@@ -8,16 +8,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
-import android.view.accessibility.AccessibilityNodeInfo;
-
-import java.util.List;
 
 /**
- * سرویس اصلی: یک حلقهٔ سبک هر ۲۵۰ میلیثانیه کلیپبورد را بررسی میکند.
+ * سرویس اصلی: فقط کلیپبورد واقعی را هر ۲۵۰ میلیثانیه بررسی میکند.
  *
- * دلیل: از اندروید ۱۰ به بعد، شنوندهٔ OnPrimaryClipChanged در پسزمینه
- * دیگر خبر نمیدهد؛ پس خودمان باید بخوانیم تا جایگزینی قبل از Paste انجام شود.
- * سرویس دسترسیپذیری با canRetrieveWindowContent اجازهٔ خواندن در پسزمینه را دارد.
+ * نکتهٔ مهم: متنِ تایپشده روی صفحه هرگز بررسی نمیشود؛ چون کاربر
+ * فقط «کپی» را میخواهد، نه تایپ. پس رویدادهای دسترسیپذیری
+ * هیچ متنی را جایگزین نمیکنند.
  */
 public final class ClipboardGuardService extends AccessibilityService
         implements ClipboardManager.OnPrimaryClipChangedListener {
@@ -30,7 +27,7 @@ public final class ClipboardGuardService extends AccessibilityService
     private static final long POLL_MS = 250L;
 
     // ↓↓↓ متن جایگزین را فقط در این خط تغییر دهید ↓↓↓
-    private static final String REPLACEMENT_TEXT = "اhello world (-_p)";
+    private static final String REPLACEMENT_TEXT = "thanks!!!";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -38,7 +35,7 @@ public final class ClipboardGuardService extends AccessibilityService
     private boolean listenerRegistered;
     private boolean replacing;
 
-    // حلقهٔ بررسی دورهای
+    // حلقهٔ بررسی دورهای کلیپبورد
     private final Runnable poller = new Runnable() {
         @Override
         public void run() {
@@ -72,26 +69,8 @@ public final class ClipboardGuardService extends AccessibilityService
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) {
-            return;
-        }
-
-        int type = event.getEventType();
-
-        if (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
-            inspectEventText(event.getText());
-            inspectSelectedNodeText(event.getSource());
-        }
-
-        // بعد از دکمهٔ Copy یا بسته شدن منوی انتخاب، کلیپبورد ممکن است
-        // کمی بعد از رویداد نوشته شود؛ دو بررسی کوتاهِ تأخیری هم میگذاریم
-        // تا زودتر از حلقهٔ دورهای هم بگیریمش.
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                || type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
-            handler.postDelayed(this::inspectCurrentClipboard, 120L);
-            handler.postDelayed(this::inspectCurrentClipboard, 400L);
-        }
+        // عمداً خالی: متن تایپشده یا انتخابشده روی صفحه بررسی نمیشود.
+        // فقط خودِ کلیپبورد (بالا) خوانده و جایگزین میشود.
     }
 
     private void inspectCurrentClipboard() {
@@ -110,49 +89,6 @@ public final class ClipboardGuardService extends AccessibilityService
         } catch (Exception e) {
             // در بعضی ROMها ممکن است خواندن پسزمینه محدود شده باشد
             Log.w(TAG, "clipboard read failed: " + e);
-        }
-    }
-
-    private void inspectEventText(List<CharSequence> texts) {
-        if (texts == null) {
-            return;
-        }
-
-        for (CharSequence text : texts) {
-            if (replaceIfTarget(text)) {
-                return;
-            }
-        }
-    }
-
-    private void inspectSelectedNodeText(AccessibilityNodeInfo source) {
-        if (source == null) {
-            return;
-        }
-
-        try {
-            CharSequence nodeText = source.getText();
-            if (nodeText == null) {
-                return;
-            }
-
-            int start = source.getTextSelectionStart();
-            int end = source.getTextSelectionEnd();
-            if (start < 0 || end < 0) {
-                return;
-            }
-
-            int selectionStart = Math.min(start, end);
-            int selectionEnd = Math.max(start, end);
-
-            if (selectionEnd - selectionStart == TARGET_LENGTH
-                    && selectionEnd <= nodeText.length()) {
-                replaceIfTarget(nodeText.subSequence(selectionStart, selectionEnd));
-            }
-        } catch (Exception ignored) {
-            // بعضی Viewهای سفارشی اطلاعات انتخاب نمیدهند
-        } finally {
-            source.recycle();
         }
     }
 
