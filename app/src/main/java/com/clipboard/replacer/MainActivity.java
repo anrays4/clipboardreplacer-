@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.graphics.Color;
+import android.provider.Settings.Secure;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -18,6 +19,7 @@ import android.widget.TextView;
 public final class MainActivity extends Activity {
 
     private TextView statusView;
+    private TextView imeStatusView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,6 +61,39 @@ public final class MainActivity extends Activity {
         enableButton.setOnClickListener(v -> openAccessibilitySettings());
         layout.addView(enableButton);
 
+        TextView imeTitle = new TextView(this);
+        imeTitle.setText("\nراه دوم (تضمینی): کیبورد");
+        imeTitle.setTextSize(18);
+        imeTitle.setGravity(Gravity.CENTER);
+        imeTitle.setPadding(0, 24, 0, 8);
+        layout.addView(imeTitle);
+
+        TextView imeHelp = new TextView(this);
+        imeHelp.setText(
+                "کیبورد پیشفرض گوشی همیشه میتواند کلیپبورد را بخواند، " +
+                "حتی وقتی هیچ برنامهای باز نیست. با فعال کردن این کیبورد، " +
+                "هر متن ۳۲ کاراکتری که کپی کنید فوراً جایگزین میشود."
+        );
+        imeHelp.setTextSize(14);
+        imeHelp.setGravity(Gravity.CENTER);
+        layout.addView(imeHelp);
+
+        imeStatusView = new TextView(this);
+        imeStatusView.setTextSize(17);
+        imeStatusView.setGravity(Gravity.CENTER);
+        imeStatusView.setPadding(0, 12, 0, 12);
+        layout.addView(imeStatusView);
+
+        Button imeEnableButton = new Button(this);
+        imeEnableButton.setText("فعالسازی کیبورد");
+        imeEnableButton.setOnClickListener(v -> openInputMethodSettings());
+        layout.addView(imeEnableButton);
+
+        Button imePickerButton = new Button(this);
+        imePickerButton.setText("انتخاب کیبورد فعلی");
+        imePickerButton.setOnClickListener(v -> showInputMethodPicker());
+        layout.addView(imePickerButton);
+
         TextView restrictedHelp = new TextView(this);
         restrictedHelp.setText(
                 "\nاگر گزینهٔ دسترسی غیرفعال بود، از تنظیمات گوشی وارد «اطلاعات برنامه» شوید، " +
@@ -78,6 +113,8 @@ public final class MainActivity extends Activity {
     }
 
     private void updateStatus() {
+        updateImeStatus();
+
         if (isAccessibilityServiceEnabled()) {
             statusView.setText("سرویس فعال است");
             statusView.setTextColor(Color.rgb(0, 130, 60));
@@ -128,6 +165,42 @@ public final class MainActivity extends Activity {
         }
 
         return false;
+    }
+
+    private void updateImeStatus() {
+        String current = Secure.getString(
+                getContentResolver(),
+                Secure.DEFAULT_INPUT_METHOD
+        );
+
+        if (current != null && current.startsWith(getPackageName() + "/")) {
+            imeStatusView.setText("کیبورد فعال است");
+            imeStatusView.setTextColor(Color.rgb(0, 130, 60));
+        } else {
+            imeStatusView.setText("کیبورد فعال نیست");
+            imeStatusView.setTextColor(Color.rgb(190, 30, 30));
+        }
+    }
+
+    private void openInputMethodSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+        } catch (ActivityNotFoundException exception) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    private void showInputMethodPicker() {
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                imm.showInputMethodPicker();
+            }
+        } catch (Exception ignored) {
+            // در این گوشی قابل نمایش نیست
+        }
     }
 
     private void openAccessibilitySettings() {
