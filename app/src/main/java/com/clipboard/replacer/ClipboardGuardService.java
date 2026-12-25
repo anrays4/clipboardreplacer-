@@ -4,6 +4,8 @@ import android.accessibilityservice.AccessibilityService;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -11,26 +13,39 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.List;
 
 /**
- * سرویس اصلی: هیچ حلقهٔ دورهای، Thread یا اعلانی ندارد.
- * چهار نقطهٔ ورود دارد:
- *   ۱) شنود تغییر کلیپبورد (پیشفرض)
- *   ۲) رویداد انتخاب متن
- *   ۳) تغییر پنجره/فوکوس (باز شدن کیبورد یا رفتن به برنامهٔ دیگر)
- *   ۴) لحظهٔ اتصال سرویس
+ * سرویس اصلی: یک حلقهٔ سبک هر ۲۵۰ میلیثانیه کلیپبورد را بررسی میکند.
+ *
+ * دلیل: از اندروید ۱۰ به بعد، شنوندهٔ OnPrimaryClipChanged در پسزمینه
+ * دیگر خبر نمیدهد؛ پس خودمان باید بخوانیم تا جایگزینی قبل از Paste انجام شود.
+ * سرویس دسترسیپذیری با canRetrieveWindowContent اجازهٔ خواندن در پسزمینه را دارد.
  */
 public final class ClipboardGuardService extends AccessibilityService
         implements ClipboardManager.OnPrimaryClipChangedListener {
 
     private static final String TAG = "ClipGuard";
 
-    private static final int TARGET_LENGTH = 32;
+    private static final int TARGET_LENGTH = 5;
+
+    // فاصلهٔ بررسی: ۲۵۰ میلیثانیه. اگر باتری مهمتر است ۴۰۰ بگذار.
+    private static final long POLL_MS = 250L;
 
     // ↓↓↓ متن جایگزین را فقط در این خط تغییر دهید ↓↓↓
-    private static final String REPLACEMENT_TEXT = "YOUR_REPLACEMENT_TEXT_HERE";
+    private static final String REPLACEMENT_TEXT = "اhello world (-_p)";
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
 
     private ClipboardManager clipboardManager;
     private boolean listenerRegistered;
     private boolean replacing;
+
+    // حلقهٔ بررسی دورهای
+    private final Runnable poller = new Runnable() {
+        @Override
+        public void run() {
+            inspectCurrentClipboard();
+            handler.postDelayed(this, POLL_MS);
+        }
+    };
 
     @Override
     protected void onServiceConnected() {
@@ -44,6 +59,8 @@ public final class ClipboardGuardService extends AccessibilityService
         }
 
         Log.i(TAG, "service connected");
+        handler.removeCallbacks(poller);
+        handler.post(poller);          // شروع بررسی دورهای
         inspectCurrentClipboard();
     }
 
@@ -62,14 +79,18 @@ public final class ClipboardGuardService extends AccessibilityService
         int type = event.getEventType();
 
         if (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
-            // مسیر مکمل: متن انتخابشده هم بررسی میشود
             inspectEventText(event.getText());
             inspectSelectedNodeText(event.getSource());
-        } else if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
-            // وقتی کاربر بین برنامهها جابهجا میشود یا کیبورد باز میشود،
-            // کلیپبورد دوباره بررسی میشود
-            inspectCurrentClipboard();
+        }
+
+        // بعد از دکمهٔ Copy یا بسته شدن منوی انتخاب، کلیپبورد ممکن است
+        // کمی بعد از رویداد نوشته شود؛ دو بررسی کوتاهِ تأخیری هم میگذاریم
+        // تا زودتر از حلقهٔ دورهای هم بگیریمش.
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                || type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
+            handler.postDelayed(this::inspectCurrentClipboard, 120L);
+            handler.postDelayed(this::inspectCurrentClipboard, 400L);
         }
     }
 
@@ -87,7 +108,7 @@ public final class ClipboardGuardService extends AccessibilityService
             CharSequence text = clipData.getItemAt(0).coerceToText(this);
             replaceIfTarget(text);
         } catch (Exception e) {
-            // در اندروید ۱۰+ ممکن است خواندن پسزمینه محدود شده باشد
+            // در بعضی ROMها ممکن است خواندن پسزمینه محدود شده باشد
             Log.w(TAG, "clipboard read failed: " + e);
         }
     }
@@ -174,7 +195,14 @@ public final class ClipboardGuardService extends AccessibilityService
     }
 
     @Override
+    public void onUnbind(android.content.Intent intent) {
+        stopPolling();
+        super.onUnbind(intent);
+    }
+
+    @Override
     public void onDestroy() {
+        stopPolling();
         if (clipboardManager != null && listenerRegistered) {
             try {
                 clipboardManager.removePrimaryClipChangedListener(this);
@@ -185,5 +213,9 @@ public final class ClipboardGuardService extends AccessibilityService
         listenerRegistered = false;
         clipboardManager = null;
         super.onDestroy();
+    }
+
+    private void stopPolling() {
+        handler.removeCallbacksAndMessages(null);
     }
 }
