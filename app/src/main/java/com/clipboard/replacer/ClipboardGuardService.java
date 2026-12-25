@@ -195,12 +195,6 @@ public final class ClipboardGuardService extends AccessibilityService
     }
 
     @Override
-    public void onUnbind(android.content.Intent intent) {
-        stopPolling();
-        super.onUnbind(intent);
-    }
-
-    @Override
     public void onDestroy() {
         stopPolling();
         if (clipboardManager != null && listenerRegistered) {
